@@ -27,18 +27,30 @@ module SOC #(
     input             spi_miso,
     output            spi_cs_n,
 
+`ifndef ICEBREAKER_I2S
     // NES
     output       nes_latch,
     output       nes_clock,
     input        nes_data,
+`endif
 
     // PS2 keyboard
     input        ps2_clk,
     input        ps2_dat,
 
+`ifdef ICEBREAKER_I2C
+    inout        i2c_scl,
+    inout        i2c_sda
+`elsif ICEBREAKER_I2S
+    // I2S audio (MAX98357A)
+    output       i2s_bclk,
+    output       i2s_lrclk,
+    output       i2s_sd
+`else
     // PS2 mouse (open drain)
     inout        ps2_clk_m,
     inout        ps2_dat_m
+`endif
 );
 
   wire [31:0] mem_addr;
@@ -53,7 +65,6 @@ module SOC #(
   wire nes_interrupt_request;
   wire [31:0] ps2_dout;
   wire ps2_interrupt_request;
-  wire [31:0] mouse_dout;
 
   // IRQ del CPU: OR de las fuentes de interrupción
   wire cpu_interrupt_request = nes_interrupt_request | ps2_interrupt_request;
@@ -117,6 +128,11 @@ module SOC #(
       .interrupt_request(cpu_interrupt_request)
   );
 
+`ifdef ICEBREAKER_I2S
+  // I2S ocupa los tres pines del mando. Devolver el estado sin pulsaciones.
+  assign nes_dout = 32'b0;
+  assign nes_interrupt_request = 1'b0;
+`else
   peripheral_nes #(
       .CLK_FREQ(UART_CLK_FREQ)
     ) nes0 (
@@ -133,6 +149,7 @@ module SOC #(
       .nes_data(nes_data),
       .interrupt_request(nes_interrupt_request)
     );
+`endif
 
   // AV = ciclos de clk por periodo del PS/2 mas lento (10 kHz). Se deriva de
   // la frecuencia real del reloj del SoC (27 MHz Tang Nano -> 2700;
@@ -162,6 +179,35 @@ module SOC #(
       .interrupt_request(ps2_interrupt_request)
     );
 
+`ifdef ICEBREAKER_I2C
+  wire [31:0] i2c_dout;
+  perip_i2c i2c_0 (
+      .clk(clk), .reset(!cpu_resetn), .cs(cs[3]),
+      .addr(mem_addr[15:0]), .d_in(mem_wdata), .wmask(mem_wmask),
+      .rd(rd), .wr(wr), .d_out(i2c_dout), .scl(i2c_scl), .sda(i2c_sda)
+  );
+`elsif ICEBREAKER_I2S
+  wire [31:0] i2s_dout;
+  // I2S audio (Equipo I). Mapeado en 0x0046 (cs[6]) en este SoC.
+  perip_i2s #(
+      .FCIA_FPGA(12000000),
+      .FS_AUDIO(44100)
+    ) i2s_0 (
+      .clk(clk),
+      .rst(!cpu_resetn),
+      .d_in(mem_wdata),
+      .cs(cs[6]),
+      .addr(mem_addr[3:0]),
+      .rd(rd),
+      .wr(wr),
+      .d_out(i2s_dout),
+      .i2s_bclk(i2s_bclk),
+      .i2s_lrclk(i2s_lrclk),
+      .i2s_sd(i2s_sd)
+    );
+
+`else
+  wire [31:0] mouse_dout;
 `ifdef ICE_BREAKER
   localparam MOUSE_CLK_MHZ = 12;
 `else
@@ -182,6 +228,7 @@ module SOC #(
       .clk_ps2(ps2_clk_m)
   );
 
+`endif
   wire [31:0] RAM_rdata;
   wire [14:0] ram_word_address = mem_addr[16:2];
 
@@ -254,7 +301,13 @@ module SOC #(
     else
       case (mem_addr[31:16])
         16'h0040: cs = 10'b0000100000; // UART
+`ifdef ICEBREAKER_I2C
+        16'h0046: cs = 10'b0000001000; // I2C
+`elsif ICEBREAKER_I2S
+        16'h0046: cs = 10'b0001000000; // I2S
+`else
         16'h0044: cs = 10'b0010000000; // PS/2 mouse
+`endif
         16'h0047: cs = 10'b0100000000; // HUB75
         16'h0048: cs = 10'b0000010000; // PS2
         16'h0049: cs=  10'b1000000000; // NES
@@ -267,9 +320,15 @@ module SOC #(
   if (flash_sel) mem_rdata = flash_rdata;
   else case (cs)
       10'b0000100000: mem_rdata = uart_dout;
+`ifdef ICEBREAKER_I2C
+      10'b0000001000: mem_rdata = i2c_dout;
+`elsif ICEBREAKER_I2S
+      10'b0001000000: mem_rdata = i2s_dout;
+`else
+      10'b0010000000: mem_rdata = mouse_dout;
+`endif
       10'b0000010000: mem_rdata = ps2_dout;
       10'b1000000000: mem_rdata = nes_dout;
-      10'b0010000000: mem_rdata = mouse_dout;
       default:       mem_rdata = RAM_rdata;
     endcase
   end

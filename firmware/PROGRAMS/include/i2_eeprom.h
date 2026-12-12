@@ -8,7 +8,7 @@
  * y las operaciones de EEPROM. No requiere i2c_eeprom.c, Wishbone ni LiteX.
  *
  * Ubicacion esperada:
- * firmware/PROGRAMS/drivers/i2c_eeprom.h
+ * firmware/PROGRAMS/include/i2_eeprom.h
  *
  * El mapa MMIO se reutiliza desde:
  * firmware/LIBFEMTORV32/HardwareConfig_bits.h
@@ -164,22 +164,13 @@ static inline int kubix_hw_i2c_command(uint32_t command,
 
     KUBIX_I2C_REG_CTRL = command;
 
-    /*
-     * Se espera READY=0 antes del nuevo READY|DONE para no confundir
-     * el DONE de la operacion anterior con el de la orden actual.
-     */
-    uint32_t busy_seen = 0u;
-
+    /* CTRL se registra un ciclo antes de que el maestro acepte la orden.
+     * Descartar la primera lectura. Con ejecucion desde SPI un STOP puede
+     * terminar antes del primer sondeo y no se llega a observar READY=0. */
+    (void)kubix_hw_i2c_read_status();
     for (uint32_t i = 0; i < KUBIX_I2C_POLL_LIMIT; ++i) {
         status = kubix_hw_i2c_read_status();
-
-        if ((status & KUBIX_I2C_STATUS_READY) == 0u)
-            busy_seen = 1u;
-
-        if (busy_seen &&
-            ((status & (KUBIX_I2C_STATUS_READY |
-                        KUBIX_I2C_STATUS_DONE)) ==
-             (KUBIX_I2C_STATUS_READY | KUBIX_I2C_STATUS_DONE))) {
+        if ((status & KUBIX_I2C_STATUS_IDLE_DONE) == KUBIX_I2C_STATUS_IDLE_DONE) {
 
             /* El RTL genera STOP automaticamente cuando detecta NACK. */
             if ((status & KUBIX_I2C_STATUS_ACK_ERR) != 0u)
