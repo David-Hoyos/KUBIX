@@ -1,10 +1,12 @@
-/* sonidos.c: tabla de sonidos en RAM para KUBIX (perip_i2s / hal_sonido).
- * Generado: un tono de prueba de 440 Hz, ~150 ms, u8 a Fs=17219 Hz.
+/* sonidos.c: sonidos como arreglos en C para KUBIX (perip_i2s / hal_sonido).
+ * Un tono de prueba de 440 Hz, ~150 ms, u8 a Fs=17219 Hz (128 = silencio).
  * Reemplazar/ampliar con tools/mksonidos.py a partir de WAV reales.
- * Uso: initSound("beep") devuelve su id; playSound(id) lo dispara. */
-#include "hal_sonido.h"
+ *
+ * Uso:  sonido_reproducir(SONIDO_beep, SONIDO_beep_n);
+ */
+#include <stdint.h>
 
-static const uint8_t beep_samples[2582] = {
+const uint8_t SONIDO_beep[2582] = {
     128,143,159,174,187,199,210,218,223,227,227,226,221,214,205,194,
     182,168,152,137,122,106,90,76,63,52,43,36,31,29,29,32,
     37,45,55,67,80,95,110,126,141,157,172,186,198,208,217,223,
@@ -169,7 +171,4 @@ static const uint8_t beep_samples[2582] = {
     39,47,58,70,83,98,
 };
 
-const SonidoDato sonidos_tabla[] = {
-    { "beep", beep_samples, 2582 },
-};
-const int sonidos_cantidad = 1;
+const uint32_t SONIDO_beep_n = 2582u;
